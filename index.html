@@ -395,28 +395,23 @@ function editCats(){let list=S.cats.map(c=>({o:c,n:c}));
     list=list.filter(c=>c.n.trim());list.forEach(c=>{c.n=c.n.trim();if(c.o&&c.o!==c.n){S.buys.forEach(b=>{if(b.c===c.o)b.c=c.n});if(S.lastCat===c.o)S.lastCat=c.n;if(keep.bfC===c.o)keep.bfC=c.n}});
     S.cats=[...new Set(list.map(c=>c.n))];if(!S.cats.length)S.cats=['Otros'];save();closeS();render();
     for(const k in keep){const i=document.getElementById(k);if(i&&(k!=='bfC'||S.cats.includes(keep[k])))i.value=keep[k]}toast('Categories saved')}}
-let XL=null;
-function loadXL(){return XL||(XL=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>window.XLSX?ok(window.XLSX):no();s.onerror=()=>{XL=null;no()};document.head.appendChild(s)}))}
-async function tableFile(rows){const name='Compras '+today();
-  const aoa=[XCOLS,...rows.map(b=>[pd(b.f),b.a,+b.u,+b.p,+b.d||0,btot(b),b.l||'-',b.c,MES[pd(b.f).getMonth()]])];
-  try{const X=await loadXL();const ws=X.utils.aoa_to_sheet(aoa,{cellDates:true,dateNF:'m/d/yyyy'});
-    ws['!cols']=[12,26,12,14,12,14,18,16,12].map(w=>({wch:w}));
-    for(let r=1;r<aoa.length;r++)for(const c of['D','E','F']){const cell=ws[c+(r+1)];if(cell)cell.z='$#,##0.00'}
-    const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Compras 2026');
-    const buf=X.write(wb,{type:'array',bookType:'xlsx'});
-    return new File([buf],name+'.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
-  catch(e){const q=v=>{v=String(v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-    const csv=[XCOLS,...rows.map(b=>[mdY(b.f),b.a,b.u,b.p,b.d||0,btot(b),b.l||'-',b.c,MES[pd(b.f).getMonth()]])].map(r=>r.map(q).join(',')).join('\r\n');
-    return new File(['﻿'+csv],name+'.csv',{type:'text/csv'})}}
-async function shareTable(){const rows=inTable();if(!rows.length)return;
-  toast('Preparing the file…');const file=await tableFile(rows);const ids=rows.map(b=>b.id);
-  const data={files:[file],title:file.name,text:'Compras: '+rows.length+' '+(rows.length===1?'purchase':'purchases')+', total '+money(rows.reduce((s,b)=>s+btot(b),0))};
-  let ok=false;
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share(data);ok=true}}
-  catch(e){if(e&&e.name==='AbortError'){toast('Sharing cancelled');return}}
-  if(!ok){openS(`<h3>Can't share from here</h3><p>This device can't attach files from the app. Try it from the app on your Android phone.</p><div class="acts"><button class="btn soft" data-act="close">OK</button></div>`);return}
-  openS(`<h3>Was the email sent?</h3><p>If you sent the file, the purchases table will be cleared.</p><div class="acts"><button class="btn" id="shy">Yes, clear the table</button><button class="btn soft" data-act="close">Not yet</button></div>`);
+/* CSV: Android only lets apps share certain file types; .csv is allowed, .xlsx is not. Google Sheets opens .csv directly. */
+function tableFile(rows){const q=v=>{v=String(v);return/[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const csv=[XCOLS,...rows.map(b=>[b.f,b.a,+b.u,+b.p,+b.d||0,btot(b),b.l||'-',b.c,MES[pd(b.f).getMonth()]])].map(r=>r.map(q).join(',')).join('\r\n');
+  return new File(['﻿'+csv],'Compras '+today()+'.csv',{type:'text/csv'})}
+function askCleared(ids,sent){
+  openS(`<h3>${sent?'Was the email sent?':'File saved'}</h3><p>${sent?'If you sent the file, the purchases table will be cleared.':'Attach the file from your Downloads to an email. Clear the table once it is sent.'}</p><div class="acts"><button class="btn" id="shy">${sent?'Yes, clear the table':'Clear the table'}</button><button class="btn soft" data-act="close">Not yet</button></div>`);
   $('#shy').onclick=()=>{const s=snap();S.buys.forEach(b=>{if(ids.includes(b.id))b.shared=true});save();closeS();render();toast('Table cleared',s)}}
+function downloadFile(file){const u=URL.createObjectURL(file);const l=document.createElement('a');l.href=u;l.download=file.name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+async function shareTable(){const rows=inTable();if(!rows.length)return;
+  const file=tableFile(rows);const ids=rows.map(b=>b.id);
+  const data={files:[file],title:file.name,text:'Compras: '+rows.length+' '+(rows.length===1?'purchase':'purchases')+', total '+money(rows.reduce((s,b)=>s+btot(b),0))};
+  let ok=false,why='';
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share(data);ok=true}else why=navigator.share?'files':'none'}
+  catch(e){if(e&&e.name==='AbortError'){toast('Sharing cancelled');return}why=(e&&e.name)||'error'}
+  if(ok){askCleared(ids,true);return}
+  openS(`<h3>Can't open the share menu</h3><p>Save the table as a file instead, then attach it to an email.</p><p style="font-size:12px;color:var(--mut)">Reason: ${esc(why)}</p><div class="acts"><button class="btn" id="dlf">Save file</button><button class="btn soft" data-act="close">Cancel</button></div>`);
+  $('#dlf').onclick=()=>{downloadFile(file);askCleared(ids,false)}}
 function settings(){
   return `<div class="vh"><button class="ib" data-act="home" aria-label="Back">${ic.back}</button><h1>Settings</h1></div>
   <h2>Backup</h2>

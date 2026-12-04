@@ -1,5 +1,5 @@
 // My Agenda offline support: keeps the app files on the phone so it opens without internet.
-const CACHE = 'my-agenda-v2';
+const CACHE = 'my-agenda-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
